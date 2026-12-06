@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
@@ -143,6 +144,8 @@ data class ZkBlobPlaintextMeta(
     val height: Int? = null,
     val duration: Double? = null,
     val isFavorite: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val notes: String? = null,
     val exifSubset: ZkPlaintextExifSubset? = null,
     val dedupTag: String? = null,
     val thumbs: ZkThumbsMeta? = null
@@ -159,6 +162,14 @@ data class ZkBlobPlaintextMeta(
         if (height != null) obj.put("height", height)
         if (duration != null) obj.put("duration", duration)
         if (isFavorite) obj.put("isFavorite", true)
+        val normalizedTags = ZkVaultMemoriesAndTags.normalizeTagsList(tags)
+        if (normalizedTags.isNotEmpty()) {
+            val arr = JSONArray()
+            for (tag in normalizedTags) arr.put(tag)
+            obj.put("tags", arr)
+        }
+        val normalizedNotes = ZkVaultMemoriesAndTags.normalizeNotes(notes)
+        if (!normalizedNotes.isNullOrBlank()) obj.put("notes", normalizedNotes)
         if (exifSubset != null && !exifSubset.isEmpty()) obj.put("exifSubset", exifSubset.toJson())
         if (!dedupTag.isNullOrBlank()) obj.put("dedupTag", dedupTag)
         if (thumbs != null) obj.put("thumbs", thumbs.toJson())
@@ -168,6 +179,19 @@ data class ZkBlobPlaintextMeta(
     companion object {
         fun fromJsonString(jsonText: String): ZkBlobPlaintextMeta {
             val obj = JSONObject(jsonText)
+            val parsedTags = mutableListOf<String>()
+            val tagsArr = obj.optJSONArray("tags")
+            if (tagsArr != null) {
+                for (i in 0 until tagsArr.length()) {
+                    val raw = tagsArr.optString(i, "")
+                    if (raw.isNotBlank()) parsedTags.add(raw)
+                }
+            }
+            val parsedNotes = if (obj.has("notes") && !obj.isNull("notes")) {
+                ZkVaultMemoriesAndTags.normalizeNotes(obj.optString("notes"))
+            } else {
+                null
+            }
             return ZkBlobPlaintextMeta(
                 v = obj.optInt("v", 1),
                 name = obj.optString("name", "file"),
@@ -179,6 +203,8 @@ data class ZkBlobPlaintextMeta(
                 height = if (obj.has("height") && !obj.isNull("height")) obj.optInt("height") else null,
                 duration = if (obj.has("duration") && !obj.isNull("duration")) obj.optDouble("duration") else null,
                 isFavorite = obj.optBoolean("isFavorite", false),
+                tags = ZkVaultMemoriesAndTags.normalizeTagsList(parsedTags),
+                notes = parsedNotes,
                 exifSubset = ZkPlaintextExifSubset.fromJson(obj.optJSONObject("exifSubset")),
                 dedupTag = if (obj.has("dedupTag") && !obj.isNull("dedupTag")) obj.optString("dedupTag") else null,
                 thumbs = ZkThumbsMeta.fromJson(obj.optJSONObject("thumbs"))

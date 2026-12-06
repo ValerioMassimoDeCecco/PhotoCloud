@@ -244,7 +244,7 @@ Le altre variabili in `.env.example` (`GITHUB_TOKEN`, `PHOTOCLOUD_KEYSTORE_*`, `
 
 ## App Android
 
-Requisiti del dispositivo: **Android 8.0 o successivo (API 26)**, compilata per **Android 15 (`targetSdk 35`)**. Versione corrente: **`1.5.5` (`versionCode 37`)**.
+Requisiti del dispositivo: **Android 8.0 o successivo (API 26)**, compilata per **Android 15 (`targetSdk 35`)**. Versione corrente: **`1.6.0` (`versionCode 38`)**.
 
 ### Installare l'APK
 

@@ -2,6 +2,20 @@
 
 Tutte le modifiche rilevanti di PhotoCloud sono documentate in questo file.
 
+## [1.6.0] - Android versionCode 38
+
+### Aggiunto (Web `/v2` & Android — Zero-Knowledge E2EE)
+- **Preferiti 1-tap & Barra Filtri Rapidi (`src/client/v2-app/main.ts`, `ZkV2VaultScreen.kt`)**:
+  - Toggle cuore diretto sulle schede della galleria con aggiornamento ottimistico e rollback automatico in caso di errore di rete.
+  - Barra filtri rapidi segmentata (`Tutti`, `Preferiti (N)`, `Foto`, `Video`, `Documenti`) sincronizzata con la ricerca istantanea in RAM.
+- **Tag cifrati (`#tag`) & Note cifrate E2EE (`src/lib/zk/metaAndDedup.ts`, `src/lib/vaultMemoriesAndTags.ts`, `ZkMetaAndThumbGenerator.kt`, `ZkVaultMemoriesAndTags.kt`)**:
+  - Campi opzionali retrocompatibili `tags?: string[]` e `notes?: string` cifrati client-side dentro `encMeta` (AES-256-GCM), senza alcuna modifica allo schema del server né esposizione di metadati in chiaro.
+  - Barra filtri `#tag (N)` interattiva in galleria, supporto ricerca `#tag` e testo nelle note, e visualizzazione pulita di tag cliccabili e note nel Lightbox/Viewer.
+- **Rinomina file & Data di scatto (`src/client/v2-app/itemDetailsModal.ts`, `ZkV2VaultScreen.kt`, `ZkVaultRepository.kt`)**:
+  - Modale/dialogo **Rinomina & Tag** accessibile dal visualizzatore per rinominare file preservando automaticamente l'estensione, regolare la data di scatto (`takenAt`), aggiungere/rimuovere tag con suggerimenti dal vault e modificare note cifrate (fino a 500 caratteri).
+- **Ricordi («In questo giorno») 100% Client-Side**:
+  - Motore deterministico in RAM che genera raccolte `N anni fa` (con gestione anno bisestile 29 febbraio), `In questi giorni negli anni` (±3 giorni), `I tuoi preferiti` e `Momenti recenti`, presentate come striscia fotografica in cima alla galleria con vista dedicata e ritorno rapido `← Galleria`.
+
 ## [1.5.5] - Android versionCode 37
 
 ### Aggiunto & Migliorato (Solo Ritaglio Immagine)

@@ -39,8 +39,8 @@ struct AndroidAppVersion {
 
 fn read_android_app_version() -> AndroidAppVersion {
     let fallback = AndroidAppVersion {
-        version_name: "1.5.5".to_string(),
-        version_code: 37,
+        version_name: "1.6.0".to_string(),
+        version_code: 38,
     };
     let gradle_path = StdPath::new("android-app/app/build.gradle.kts");
     let Ok(content) = fs::read_to_string(gradle_path) else {

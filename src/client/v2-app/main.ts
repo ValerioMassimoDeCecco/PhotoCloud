@@ -33,8 +33,15 @@ import {
   toggleDoubleTapZoom,
 } from '../../lib/zoomPanMath.ts';
 import { renderGpsMapView } from './gpsMapView.ts';
+import { openItemDetailsModal } from './itemDetailsModal.ts';
 import { openPhotoEditorModal } from './photoEditorModal.ts';
 import { openCreateShareModal, renderSharesManagementView } from './sharesView.ts';
+import {
+  collectVaultTagSummaries,
+  computeVaultMemories,
+  filterVaultItemsByQuickFilter,
+  type VaultQuickFilter,
+} from '../../lib/vaultMemoriesAndTags.ts';
 
 class BrowserLocalStoragePinStore implements KdfPinningStore {
   private readonly prefix = 'pc_v2_kdf_pin_';
@@ -199,6 +206,9 @@ export function initZkWebApp(): void {
   let cachedStats: VaultDetailedStatsV2 | null = null;
   let groupMode: TimelineGroupModeV2 = 'day';
   let searchQuery = '';
+  let activeQuickFilter: VaultQuickFilter = 'all';
+  let activeTagFilter: string | null = null;
+  let activeMemoryId: string | null = null;
   let includeGpsOnUpload = false;
   let mapFocusCoords: { lat: number; lon: number } | null = null;
 
@@ -344,6 +354,7 @@ export function initZkWebApp(): void {
   const switchView = (next: WorkspaceView) => {
     currentView = next;
     selectedAlbumId = null;
+    activeMemoryId = null;
     clearSelection();
     if (next === 'albums') {
       client.getAlbums().then(() => render()).catch(() => render());
@@ -1028,10 +1039,11 @@ export function initZkWebApp(): void {
       const searchInput = el('input', 'form-input search-input');
       searchInput.type = 'search';
       searchInput.id = 'vault-search-input';
-      searchInput.placeholder = 'Cerca in linguaggio naturale (es. "foto preferite", "documenti")';
+      searchInput.placeholder = 'Cerca per nome, #tag, note, data o "preferite"...';
       searchInput.value = searchQuery;
       searchInput.addEventListener('input', () => {
         searchQuery = searchInput.value;
+        if (searchQuery.trim()) activeMemoryId = null;
         renderGalleryGrid(gridContainer);
       });
       toolbar.appendChild(searchInput);
@@ -1096,6 +1108,83 @@ export function initZkWebApp(): void {
       }
 
       main.appendChild(toolbar);
+
+      if (currentView === 'gallery') {
+        const favCount = activeItems.filter((it) => Boolean(it.meta.isFavorite)).length;
+        const quickFilterBar = el('div', 'quick-filter-row');
+        quickFilterBar.id = 'vault-quick-filters';
+        quickFilterBar.setAttribute('role', 'group');
+        quickFilterBar.setAttribute('aria-label', 'Filtri rapidi galleria');
+
+        const filterDefs: Array<{ id: VaultQuickFilter; label: string }> = [
+          { id: 'all', label: `Tutti (${activeItems.length})` },
+          { id: 'favorites', label: favCount > 0 ? `Preferiti (${favCount})` : 'Preferiti' },
+          { id: 'photo', label: 'Foto' },
+          { id: 'video', label: 'Video' },
+          { id: 'document', label: 'Documenti' },
+        ];
+
+        for (const f of filterDefs) {
+          const isActive = activeQuickFilter === f.id && !activeMemoryId;
+          const btn = el(
+            'button',
+            `quick-filter-btn ${isActive ? 'active' : ''}`,
+            f.label
+          );
+          btn.id = `filter-quick-${f.id}`;
+          btn.type = 'button';
+          btn.setAttribute('aria-pressed', String(isActive));
+          btn.addEventListener('click', () => {
+            activeQuickFilter = f.id;
+            activeMemoryId = null;
+            render();
+          });
+          quickFilterBar.appendChild(btn);
+        }
+        main.appendChild(quickFilterBar);
+
+        const tagSummaries = collectVaultTagSummaries(activeItems);
+        if (activeTagFilter && !tagSummaries.some((t) => t.tag === activeTagFilter)) {
+          activeTagFilter = null;
+        }
+        if (tagSummaries.length > 0) {
+          const tagStrip = el('div', 'tag-filter-strip');
+          tagStrip.id = 'vault-tag-filter-bar';
+          tagStrip.setAttribute('role', 'group');
+          tagStrip.setAttribute('aria-label', 'Filtra per tag cifrati');
+
+          if (activeTagFilter) {
+            const clearTagBtn = el('button', 'tag-filter-btn clear', 'Tutti i tag');
+            clearTagBtn.id = 'btn-clear-tag-filter';
+            clearTagBtn.type = 'button';
+            clearTagBtn.addEventListener('click', () => {
+              activeTagFilter = null;
+              render();
+            });
+            tagStrip.appendChild(clearTagBtn);
+          }
+
+          for (const ts of tagSummaries) {
+            const isSel = activeTagFilter === ts.tag;
+            const tBtn = el(
+              'button',
+              `tag-filter-btn ${isSel ? 'active' : ''}`,
+              `#${ts.tag} (${ts.count})`
+            );
+            tBtn.type = 'button';
+            tBtn.dataset.tagFilter = ts.tag;
+            tBtn.setAttribute('aria-pressed', String(isSel));
+            tBtn.addEventListener('click', () => {
+              activeTagFilter = isSel ? null : ts.tag;
+              activeMemoryId = null;
+              render();
+            });
+            tagStrip.appendChild(tBtn);
+          }
+          main.appendChild(tagStrip);
+        }
+      }
+
       renderGalleryGrid(gridContainer);
     } else if (currentView === 'albums') {
       renderAlbumsView(gridContainer);
@@ -1367,6 +1456,33 @@ export function initZkWebApp(): void {
     container.appendChild(bar);
   }
 
+  async function toggleCardFavoriteOptimistic(item: DecryptedItemV2, btnEl: HTMLButtonElement): Promise<void> {
+    const prevFav = Boolean(item.meta.isFavorite);
+    const nextFav = !prevFav;
+    item.meta.isFavorite = nextFav;
+    btnEl.classList.toggle('is-favorite', nextFav);
+    btnEl.textContent = nextFav ? '♥' : '♡';
+    btnEl.setAttribute('aria-pressed', String(nextFav));
+    btnEl.setAttribute(
+      'aria-label',
+      nextFav ? `Rimuovi ${item.meta.name} dai preferiti` : `Aggiungi ${item.meta.name} ai preferiti`
+    );
+    try {
+      const updated = await client.updateItemMeta(item.id, { isFavorite: nextFav });
+      if (selectedLightboxItem && selectedLightboxItem.id === updated.id) {
+        selectedLightboxItem = updated;
+      }
+      render();
+    } catch (err) {
+      item.meta.isFavorite = prevFav;
+      bannerMessage = {
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Errore aggiornamento preferito.',
+      };
+      render();
+    }
+  }
+
   function createMediaCard(item: DecryptedItemV2): HTMLElement {
     const isSelected = selectedIds.has(item.id);
     const card = el('article', `media-card ${isSelected ? 'selected' : ''}`);
@@ -1386,6 +1502,23 @@ export function initZkWebApp(): void {
     });
     thumbBox.appendChild(checkBtn);
 
+    // 1-tap Favorite heart toggle on active gallery cards
+    if (item.state === 'active') {
+      const isFav = Boolean(item.meta.isFavorite);
+      const favToggleBtn = el('button', `card-fav-btn ${isFav ? 'is-favorite' : ''}`, isFav ? '♥' : '♡');
+      favToggleBtn.type = 'button';
+      favToggleBtn.setAttribute('aria-pressed', String(isFav));
+      favToggleBtn.setAttribute(
+        'aria-label',
+        isFav ? `Rimuovi ${item.meta.name} dai preferiti` : `Aggiungi ${item.meta.name} ai preferiti`
+      );
+      favToggleBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void toggleCardFavoriteOptimistic(item, favToggleBtn);
+      });
+      thumbBox.appendChild(favToggleBtn);
+    }
+
     if (item.thumbs.includes(320) && isSafeRasterImageMime(item.meta.mime)) {
       const img = el('img', 'media-thumb-img');
       img.alt = item.meta.name;
@@ -1402,11 +1535,13 @@ export function initZkWebApp(): void {
     card.appendChild(thumbBox);
 
     const body = el('div', 'media-card-body');
-    const titleText = item.meta.isFavorite ? `★ ${item.meta.name}` : item.meta.name;
-    body.appendChild(el('div', 'media-card-title', titleText));
+    body.appendChild(el('div', 'media-card-title', item.meta.name));
     const hasGps = isValidGpsCoord(item.meta.exifSubset?.lat, item.meta.exifSubset?.lon);
     const metaParts = [formatBytes(item.meta.size), `v${item.version}`];
     if (hasGps) metaParts.push('GPS');
+    if (item.meta.tags && item.meta.tags.length > 0) {
+      metaParts.push(item.meta.tags.slice(0, 2).map((t) => `#${t}`).join(' '));
+    }
     body.appendChild(el('div', 'media-card-meta mono-nums', metaParts.join(' · ')));
     card.appendChild(body);
 
@@ -1421,25 +1556,68 @@ export function initZkWebApp(): void {
     return card;
   }
 
+  function renderMemoriesStrip(container: HTMLElement, activeItems: DecryptedItemV2[]): void {
+    const memories = computeVaultMemories(activeItems);
+    if (memories.length === 0) return;
+
+    const section = el('section', 'memories-section');
+    section.id = 'vault-memories-section';
+
+    const head = el('div', 'memories-section-head');
+    head.appendChild(el('h2', 'memories-section-title', 'Ricordi'));
+    head.appendChild(el('span', 'media-card-meta', 'Elaborati sul dispositivo'));
+    section.appendChild(head);
+
+    const strip = el('div', 'memories-strip');
+    for (const mem of memories) {
+      const card = el('button', 'memory-card');
+      card.type = 'button';
+      card.dataset.memoryId = mem.id;
+      card.setAttribute('aria-label', `${mem.title} — ${mem.subtitle}`);
+
+      const cover = mem.coverItem;
+      if (cover.thumbs.includes(320) && isSafeRasterImageMime(cover.meta.mime)) {
+        const img = el('img', 'memory-card-img');
+        img.alt = mem.title;
+        client
+          .downloadThumbnail(cover.blobId, 320)
+          .then((bytes) => {
+            img.src = registerObjectUrl(new Blob([bytes as unknown as BlobPart], { type: 'image/jpeg' }));
+          })
+          .catch(() => {});
+        card.appendChild(img);
+      } else {
+        card.appendChild(el('div', 'memory-card-fallback', cover.category.toUpperCase()));
+      }
+
+      const scrim = el('div', 'memory-card-scrim');
+      scrim.appendChild(el('div', 'memory-card-title', mem.title));
+      scrim.appendChild(el('div', 'memory-card-subtitle mono-nums', mem.subtitle));
+      card.appendChild(scrim);
+
+      card.addEventListener('click', () => {
+        activeMemoryId = mem.id;
+        render();
+      });
+      strip.appendChild(card);
+    }
+
+    section.appendChild(strip);
+    container.appendChild(section);
+  }
+
   function renderGalleryGrid(container: HTMLElement): void {
     container.textContent = '';
     renderedOrderIds = [];
 
-    if (currentView === 'trash' || searchQuery.trim()) {
-      const items =
-        currentView === 'trash' ? client.getItems('trashed') : client.searchItems(searchQuery);
-
+    if (currentView === 'trash') {
+      const items = client.getItems('trashed');
       if (items.length === 0) {
-        const empty = el(
-          'div',
-          'empty-state-card',
-          currentView === 'trash' ? 'Il cestino è vuoto.' : 'Nessun elemento corrispondente nel vault.'
-        );
+        const empty = el('div', 'empty-state-card', 'Il cestino è vuoto.');
         empty.id = 'vault-empty-state';
         container.appendChild(empty);
         return;
       }
-
       const grid = el('div', 'gallery-grid');
       for (const item of items) {
         renderedOrderIds.push(item.id);
@@ -1464,6 +1642,70 @@ export function initZkWebApp(): void {
       container.appendChild(empty);
       return;
     }
+
+    // Active Memory Collection view
+    if (activeMemoryId) {
+      const memories = computeVaultMemories(activeItems);
+      const selectedMem = memories.find((m) => m.id === activeMemoryId);
+      if (!selectedMem) {
+        activeMemoryId = null;
+      } else {
+        const memHeader = el('div', 'memory-collection-header');
+        memHeader.id = 'vault-memory-header';
+        const backBtn = el('button', 'btn btn-ghost', '← Galleria');
+        backBtn.id = 'btn-memory-back';
+        backBtn.type = 'button';
+        backBtn.addEventListener('click', () => {
+          activeMemoryId = null;
+          render();
+        });
+        const info = el('div', 'memory-collection-info');
+        info.appendChild(el('h2', 'timeline-group-title', selectedMem.title));
+        info.appendChild(el('span', 'media-card-meta mono-nums', selectedMem.subtitle));
+        memHeader.append(backBtn, info);
+        container.appendChild(memHeader);
+
+        const grid = el('div', 'gallery-grid');
+        for (const item of selectedMem.items) {
+          renderedOrderIds.push(item.id);
+          grid.appendChild(createMediaCard(item));
+        }
+        container.appendChild(grid);
+        return;
+      }
+    }
+
+    const hasFilteredQuery =
+      Boolean(searchQuery.trim()) || activeQuickFilter !== 'all' || Boolean(activeTagFilter);
+
+    if (hasFilteredQuery) {
+      const baseList = searchQuery.trim() ? client.searchItems(searchQuery) : activeItems;
+      const items = filterVaultItemsByQuickFilter(baseList, activeQuickFilter, activeTagFilter);
+
+      if (items.length === 0) {
+        const emptyMsg =
+          activeQuickFilter === 'favorites' && !searchQuery.trim() && !activeTagFilter
+            ? 'Nessun preferito ancora. Tocca il cuore su una foto per aggiungerla ai Preferiti.'
+            : activeTagFilter
+              ? `Nessun elemento con il tag #${activeTagFilter}.`
+              : 'Nessun elemento corrispondente nel vault.';
+        const empty = el('div', 'empty-state-card', emptyMsg);
+        empty.id = 'vault-empty-state';
+        container.appendChild(empty);
+        return;
+      }
+
+      const grid = el('div', 'gallery-grid');
+      for (const item of items) {
+        renderedOrderIds.push(item.id);
+        grid.appendChild(createMediaCard(item));
+      }
+      container.appendChild(grid);
+      return;
+    }
+
+    // Show client-side "Ricordi" strip at the top of the unfiltered Gallery
+    renderMemoriesStrip(container, activeItems);
 
     const groups = client.groupItems(groupMode);
     if (groups.length === 0) {
@@ -2187,6 +2429,44 @@ export function initZkWebApp(): void {
     }
     panel.appendChild(exifRow);
 
+    // Clean unboxed encrypted tags & personal note inside Lightbox
+    const itemTags = item.meta.tags ?? [];
+    const itemNotes = (item.meta.notes ?? '').trim();
+    if (itemTags.length > 0 || itemNotes) {
+      const metaDetailsBox = el('div', 'lightbox-tags-notes');
+      metaDetailsBox.id = 'lightbox-tags-notes';
+
+      if (itemTags.length > 0) {
+        const tagsLine = el('div', 'lightbox-tags-line');
+        itemTags.forEach((tag, idx) => {
+          if (idx > 0) {
+            const sep = el('span', 'lightbox-meta-sep', '·');
+            sep.setAttribute('aria-hidden', 'true');
+            tagsLine.appendChild(sep);
+          }
+          const tagLink = el('button', 'lightbox-tag-link', `#${tag}`);
+          tagLink.type = 'button';
+          tagLink.addEventListener('click', () => {
+            selectedLightboxItem = null;
+            currentView = 'gallery';
+            activeQuickFilter = 'all';
+            activeMemoryId = null;
+            activeTagFilter = tag;
+            render();
+          });
+          tagsLine.appendChild(tagLink);
+        });
+        metaDetailsBox.appendChild(tagsLine);
+      }
+
+      if (itemNotes) {
+        const noteEl = el('p', 'lightbox-note-text', itemNotes);
+        noteEl.id = 'lightbox-note-text';
+        metaDetailsBox.appendChild(noteEl);
+      }
+      panel.appendChild(metaDetailsBox);
+    }
+
     const actionsRow = el('div', 'toolbar-row');
 
     if (
@@ -2246,6 +2526,41 @@ export function initZkWebApp(): void {
       actionsRow.appendChild(editBtn);
     }
 
+    if (item.state === 'active') {
+      const detailsBtn = el('button', 'btn btn-ghost', 'Rinomina & Tag');
+      detailsBtn.id = 'btn-lightbox-details';
+      detailsBtn.addEventListener('click', () => {
+        closeActiveOverlayModal();
+        const targetItem = item;
+        const vaultTags = collectVaultTagSummaries(client.getItems('active'));
+        selectedLightboxItem = null;
+        render();
+        activeModalCleanup = openItemDetailsModal(
+          rootEl!,
+          client,
+          targetItem,
+          vaultTags,
+          {
+            onClose: () => {
+              activeModalCleanup = null;
+              selectedLightboxItem = targetItem;
+              render();
+            },
+            onSaved: (updated) => {
+              activeModalCleanup = null;
+              selectedLightboxItem = updated;
+              bannerMessage = {
+                type: 'success',
+                text: 'Dettagli cifrati aggiornati nel vault.',
+              };
+              render();
+            },
+          }
+        );
+      });
+      actionsRow.appendChild(detailsBtn);
+    }
+
     const dlBtn = el('button', 'btn', 'Scarica');
     dlBtn.id = 'btn-lightbox-download';
     dlBtn.addEventListener('click', async () => {
@@ -2254,12 +2569,25 @@ export function initZkWebApp(): void {
     });
     actionsRow.appendChild(dlBtn);
 
-    const favBtn = el('button', 'btn', item.meta.isFavorite ? '★ Preferito' : '☆ Preferito');
+    const favBtn = el(
+      'button',
+      `btn ${item.meta.isFavorite ? 'btn-favorite-active' : ''}`,
+      item.meta.isFavorite ? '♥ Preferito' : '♡ Preferito'
+    );
     favBtn.id = 'btn-lightbox-favorite';
+    favBtn.setAttribute('aria-pressed', String(Boolean(item.meta.isFavorite)));
     favBtn.addEventListener('click', async () => {
-      const updated = await client.updateItemMeta(item.id, { isFavorite: !item.meta.isFavorite });
-      selectedLightboxItem = updated;
-      render();
+      try {
+        const updated = await client.updateItemMeta(item.id, { isFavorite: !item.meta.isFavorite });
+        selectedLightboxItem = updated;
+        render();
+      } catch (err) {
+        bannerMessage = {
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Errore aggiornamento preferito.',
+        };
+        render();
+      }
     });
     actionsRow.appendChild(favBtn);
 

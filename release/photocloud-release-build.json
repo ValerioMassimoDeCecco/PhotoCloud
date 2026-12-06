@@ -1,18 +1,18 @@
 {
-  "apkFilename": "photocloud-release-v1.5.5-signed.apk",
-  "apkDownloadUrl": "/release/photocloud-release-v1.5.5-signed.apk",
+  "apkFilename": "photocloud-release-v1.6.0-signed.apk",
+  "apkDownloadUrl": "/release/photocloud-release-v1.6.0-signed.apk",
   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
   "sizeBytes": 0,
   "applicationId": "com.valerio.photocloud",
-  "versionName": "1.5.5",
-  "versionCode": 37,
-  "changelog": "Release 1.5.5 — Nuova esperienza di ritaglio immagine responsiva, veloce e intuitiva su Android e Web /v2: accesso diretto con un tap 'Ritaglia' dal visualizzatore, overlay stile galleria moderna con staffe a L agli angoli, maniglie laterali e feedback aptico, trascinamento fluido a 120fps senza ri-renderizzazione della bitmap/canvas, badge live delle dimensioni in pixel, 8 proporzioni preimpostate (Libero, Originale, 1:1, 4:3, 3:4, 4:5, 16:9, 9:16) con ancoraggio rigoroso ai bordi e azzeramento rapido del solo ritaglio.",
+  "versionName": "1.6.0",
+  "versionCode": 38,
+  "changelog": "Release 1.6.0 — Preferiti immediati, Tag e Note cifrati E2EE, Rinomina & Data di scatto e Ricordi ('In questo giorno') su Web /v2 e Android: cuore 1-tap direttamente sulle schede della galleria con barra filtri rapidi (Tutti, Preferiti, Foto, Video, Documenti), tag e note cifrati nel payload AES-256-GCM con ricerca #tag e filtro istantaneo, pannello 'Rinomina & Tag' con preservazione automatica dell'estensione e modifica data scatto, e striscia Ricordi calcolata al 100% sul dispositivo senza alcuna analisi lato server.",
   "features": [
-    "Accesso diretto 'Ritaglia' con un tap nella barra azioni del visualizzatore foto (Android e Web /v2)",
-    "Ritaglio a 120fps senza lag durante il trascinamento (zero re-render Bitmap/Canvas durante il drag) con feedback aptico su Android",
-    "Staffe a L agli angoli, barre centrali sui 4 lati, griglia dei terzi dinamica, maschera esterna adattiva e badge dimensioni live in pixel",
-    "8 proporzioni pronte all'uso (Libero, Originale, 1:1, 4:3, 3:4, 4:5, 16:9, 9:16) con blocco proporzioni matematicamente esatto ai bordi e tasto rapido 'Azzera ritaglio'"
+    "Preferiti 1-tap sulle schede della galleria (aggiornamento ottimistico) e barra filtri rapidi: Tutti, Preferiti, Foto, Video, Documenti",
+    "Tag cifrati (#tag) e Note cifrate fino a 500 caratteri dentro encMeta AES-256-GCM con barra filtro tag interattiva e ricerca istantanea in RAM",
+    "Pannello 'Rinomina & Tag' (Web /v2 e Android) per rinominare file preservando l'estensione, modificare la data di scatto (takenAt) e gestire tag/note cifrati",
+    "Ricordi ('In questo giorno', anni passati, I tuoi preferiti e Momenti recenti) calcolati interamente client-side in RAM con collezione dedicata"
   ],
-  "githubRelease": "https://github.com/ValerioMassimoDeCecco/PhotoCloud/releases/tag/v1.5.5",
-  "notes": "Pre-release v1.5.5: l'APK firmato non e' ancora presente sul server (sha256/sizeBytes placeholder). Verra popolato automaticamente dalla pipeline CI al publish della GitHub Release, firmato con la stessa firma persistente (nessun segreto committato)."
+  "githubRelease": "https://github.com/ValerioMassimoDeCecco/PhotoCloud/releases/tag/v1.6.0",
+  "notes": "Pre-release v1.6.0: l'APK firmato non e' ancora presente sul server (sha256/sizeBytes placeholder). Verra popolato automaticamente dalla pipeline CI al publish della GitHub Release, firmato con la stessa firma persistente (nessun segreto committato)."
 }

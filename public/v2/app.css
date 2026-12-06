@@ -1806,3 +1806,421 @@ input[type="file"].form-input::file-selector-button {
     height: 390px;
   }
 }
+
+/* === v1.6.0: Quick Filters, Encrypted Tag Strip, 1-Tap Favorites & Memories === */
+.quick-filter-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-x: auto;
+  padding: 0.25rem;
+  background-color: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  scrollbar-width: none;
+}
+
+.quick-filter-row::-webkit-scrollbar {
+  display: none;
+}
+
+.quick-filter-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0.38rem 0.85rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.quick-filter-btn:hover {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.quick-filter-btn.active {
+  background-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.tag-filter-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.45rem;
+  overflow-x: auto;
+  padding: 0.1rem 0.05rem;
+  scrollbar-width: none;
+}
+
+.tag-filter-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.tag-filter-btn {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0.3rem 0.72rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: rgba(17, 24, 39, 0.72);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
+}
+
+.tag-filter-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.tag-filter-btn.active {
+  border-color: rgba(56, 189, 248, 0.55);
+  background-color: rgba(56, 189, 248, 0.14);
+  color: var(--accent-sky);
+}
+
+.tag-filter-btn.clear {
+  border-style: dashed;
+  color: var(--text-primary);
+}
+
+/* 1-tap Favorite heart button on gallery card */
+.card-fav-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(5, 7, 13, 0.58);
+  color: rgba(248, 250, 252, 0.86);
+  font-size: 1rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.16s ease, transform 0.14s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.media-card:hover .card-fav-btn,
+.card-fav-btn:focus-visible,
+.card-fav-btn.is-favorite {
+  opacity: 1;
+}
+
+.card-fav-btn:hover {
+  transform: scale(1.06);
+  background-color: rgba(5, 7, 13, 0.82);
+}
+
+.card-fav-btn.is-favorite {
+  color: #f43f5e;
+  border-color: rgba(244, 63, 94, 0.45);
+  background-color: rgba(15, 23, 42, 0.86);
+}
+
+@media (hover: none) {
+  .card-fav-btn {
+    opacity: 0.92;
+  }
+}
+
+.btn-favorite-active {
+  border-color: rgba(244, 63, 94, 0.48);
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+}
+
+/* Client-side Memories strip */
+.memories-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  margin-bottom: 1.35rem;
+}
+
+.memories-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.memories-section-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.memories-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.85rem;
+  overflow-x: auto;
+  padding-bottom: 0.2rem;
+  scrollbar-width: none;
+}
+
+.memories-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.memory-card {
+  position: relative;
+  flex: 0 0 250px;
+  height: 152px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: #0b1120;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
+}
+
+.memory-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+
+.memory-card-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.memory-card-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: linear-gradient(135deg, #111827, #1e293b);
+}
+
+.memory-card-scrim {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.16rem;
+  padding: 0.85rem 0.95rem;
+  background: linear-gradient(to top, rgba(5, 7, 13, 0.88) 0%, rgba(5, 7, 13, 0.32) 52%, transparent 100%);
+}
+
+.memory-card-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+}
+
+.memory-card-subtitle {
+  font-size: 0.74rem;
+  color: rgba(226, 232, 240, 0.88);
+}
+
+.memory-collection-header {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.memory-collection-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+/* Lightbox clean unboxed tags & encrypted note */
+.lightbox-tags-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.15rem 0.1rem;
+}
+
+.lightbox-tags-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+
+.lightbox-meta-sep {
+  color: var(--text-secondary);
+  opacity: 0.65;
+}
+
+.lightbox-tag-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--accent-sky);
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lightbox-tag-link:hover {
+  text-decoration: underline;
+}
+
+.lightbox-note-text {
+  font-size: 0.86rem;
+  color: #e2e8f0;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+/* Item Details, Rename & Tags Modal */
+.item-details-panel {
+  max-width: 540px;
+  width: calc(100% - 1.5rem);
+  gap: 0.95rem;
+}
+
+.item-details-panel .modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.details-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+
+.details-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.details-tag-input-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.details-tag-input-row .form-input {
+  flex: 1 1 auto;
+}
+
+.details-tags-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  min-height: 28px;
+  align-items: center;
+}
+
+.details-tag-remove-btn {
+  min-height: 32px;
+  padding: 0.24rem 0.65rem;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background-color: rgba(56, 189, 248, 0.12);
+  color: var(--accent-sky);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.details-tag-remove-btn:hover {
+  background-color: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}
+
+.details-tag-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.details-tag-suggest-btn {
+  min-height: 30px;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: rgba(15, 23, 42, 0.72);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.details-tag-suggest-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.details-notes-textarea {
+  resize: vertical;
+  min-height: 82px;
+  font-family: var(--font-sans);
+}
+
+.modal-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  padding-top: 0.25rem;
+}
+
+@media (max-width: 600px) {
+  .memory-card {
+    flex: 0 0 212px;
+    height: 136px;
+  }
+
+  .quick-filter-btn {
+    min-height: 38px;
+    padding: 0.36rem 0.62rem;
+    font-size: 0.76rem;
+  }
+
+  .card-fav-btn {
+    opacity: 0.94;
+    width: 38px;
+    height: 38px;
+  }
+}
+

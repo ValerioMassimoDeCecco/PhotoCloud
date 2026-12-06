@@ -9,6 +9,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -540,4 +541,109 @@ class ZkV2EnhancementsTest {
         val lockedRatio = ((lockedSe.right - lockedSe.left) * 1600f) / ((lockedSe.bottom - lockedSe.top) * 900f)
         assertEquals(9f / 16f, lockedRatio, 0.02f)
     }
+
+    @Test
+    fun v160EncryptedMetaTagsAndNotesRoundtrip() {
+        val meta = ZkBlobPlaintextMeta(
+            name = "vacanza_roma.jpg",
+            mime = "image/jpeg",
+            size = 204800L,
+            takenAt = 1715800000000L,
+            createdAt = 1715800000000L,
+            isFavorite = true,
+            tags = listOf(" #Vacanze ", "ROMA", "vacanze"),
+            notes = "  Tramonto dal Gianicolo  "
+        )
+        val json = meta.toJsonString()
+        val parsed = ZkBlobPlaintextMeta.fromJsonString(json)
+        assertEquals(listOf("vacanze", "roma"), parsed.tags)
+        assertEquals("Tramonto dal Gianicolo", parsed.notes)
+        assertTrue(parsed.isFavorite)
+
+        // Legacy payload without tags/notes must parse cleanly
+        val legacyJson = """{"v":1,"name":"old.jpg","mime":"image/jpeg","size":10,"createdAt":100}"""
+        val legacy = ZkBlobPlaintextMeta.fromJsonString(legacyJson)
+        assertTrue(legacy.tags.isEmpty())
+        assertNull(legacy.notes)
+    }
+
+    @Test
+    fun v160RenameValidationAndFilteringAndMemories() {
+        assertEquals(
+            "mare_2025.jpg",
+            ZkVaultMemoriesAndTags.validateRename("mare_2025", "IMG_001.jpg").getOrThrow()
+        )
+        assertTrue(ZkVaultMemoriesAndTags.validateRename("   ", "IMG_001.jpg").isFailure)
+        assertTrue(ZkVaultMemoriesAndTags.validateRename("..", "IMG_001.jpg").isFailure)
+
+        fun makeItem(
+            id: String,
+            name: String,
+            mime: String = "image/jpeg",
+            takenAt: Long,
+            fav: Boolean = false,
+            tags: List<String> = emptyList(),
+            notes: String? = null
+        ): DecryptedZkItem {
+            return DecryptedZkItem(
+                serverItem = V2ServerItem(
+                    id = id,
+                    blobId = "blob-$id",
+                    version = 1,
+                    size = 1000L,
+                    sha256 = "00".repeat(32),
+                    createdAt = takenAt,
+                    updatedAt = takenAt,
+                    state = "active",
+                    trashedAt = null,
+                    encMetaB64u = "",
+                    dedupTag = null,
+                    thumbs = emptyList()
+                ),
+                meta = ZkBlobPlaintextMeta(
+                    name = name,
+                    mime = mime,
+                    size = 1000L,
+                    takenAt = takenAt,
+                    createdAt = takenAt,
+                    isFavorite = fav,
+                    tags = tags,
+                    notes = notes
+                )
+            )
+        }
+
+        val cal = java.util.Calendar.getInstance()
+        cal.set(2026, java.util.Calendar.JULY, 15, 12, 0, 0)
+        val nowMs = cal.timeInMillis
+
+        cal.set(2024, java.util.Calendar.JULY, 15, 10, 0, 0)
+        val twoYearsAgoMs = cal.timeInMillis
+
+        cal.set(2026, java.util.Calendar.JULY, 14, 18, 0, 0)
+        val recentMs = cal.timeInMillis
+
+        val items = listOf(
+            makeItem("1", "colosseo.jpg", takenAt = twoYearsAgoMs, fav = true, tags = listOf("roma", "viaggio"), notes = "Vista magnifica"),
+            makeItem("2", "spiaggia.mp4", mime = "video/mp4", takenAt = recentMs, fav = true, tags = listOf("estate")),
+            makeItem("3", "contratto.pdf", mime = "application/pdf", takenAt = recentMs, fav = false, tags = listOf("lavoro"))
+        )
+
+        val favOnly = ZkVaultMemoriesAndTags.filterItems(items, "", ZkQuickFilter.FAVORITES, null)
+        assertEquals(listOf("1", "2"), favOnly.map { it.id })
+
+        val docOnly = ZkVaultMemoriesAndTags.filterItems(items, "", ZkQuickFilter.DOCUMENTS, null)
+        assertEquals(listOf("3"), docOnly.map { it.id })
+
+        val hashtagFiltered = ZkVaultMemoriesAndTags.filterItems(items, "#roma magnifica", ZkQuickFilter.ALL, null)
+        assertEquals(listOf("1"), hashtagFiltered.map { it.id })
+
+        val tagSummaries = ZkVaultMemoriesAndTags.collectTagSummaries(items)
+        assertEquals(4, tagSummaries.size)
+
+        val memories = ZkVaultMemoriesAndTags.computeMemories(items, nowMs)
+        assertTrue(memories.any { it.kind == ZkMemoryKind.ON_THIS_DAY && it.title == "2 anni fa" })
+        assertTrue(memories.any { it.kind == ZkMemoryKind.FAVORITES && it.title == "I tuoi preferiti" })
+    }
 }
+

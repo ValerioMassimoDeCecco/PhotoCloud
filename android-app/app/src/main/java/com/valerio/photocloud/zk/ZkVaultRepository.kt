@@ -629,7 +629,29 @@ class ZkVaultRepository(
     }
 
     suspend fun renameItem(item: DecryptedZkItem, newName: String): DecryptedZkItem {
-        return updateItemMeta(item, item.meta.copy(name = newName.trim().ifBlank { item.meta.name }))
+        val validated = ZkVaultMemoriesAndTags.validateRename(newName, item.meta.name).getOrThrow()
+        return updateItemMeta(item, item.meta.copy(name = validated))
+    }
+
+    suspend fun updateItemDetails(
+        item: DecryptedZkItem,
+        newName: String,
+        newTakenAtMs: Long?,
+        newTags: List<String>,
+        newNotes: String?
+    ): DecryptedZkItem {
+        val validatedName = ZkVaultMemoriesAndTags.validateRename(newName, item.meta.name).getOrThrow()
+        val normalizedTags = ZkVaultMemoriesAndTags.normalizeTagsList(newTags)
+        val normalizedNotes = ZkVaultMemoriesAndTags.normalizeNotes(newNotes)
+        return updateItemMeta(
+            item = item,
+            updatedMeta = item.meta.copy(
+                name = validatedName,
+                takenAt = newTakenAtMs,
+                tags = normalizedTags,
+                notes = normalizedNotes
+            )
+        )
     }
 
     suspend fun moveToTrash(itemIds: List<String>) {

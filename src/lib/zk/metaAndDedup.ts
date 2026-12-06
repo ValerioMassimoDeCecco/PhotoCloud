@@ -46,6 +46,8 @@ export interface BlobPlaintextMeta {
   height?: number | null;
   duration?: number | null;
   isFavorite?: boolean;
+  tags?: string[];
+  notes?: string;
   exifSubset?: BlobExifSubset | null;
   dedupTag?: string;
   thumbs?: {

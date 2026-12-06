@@ -1546,7 +1546,34 @@ export class ZkVaultClient {
     const trimmed = rawQuery.trim();
     if (!trimmed) return active;
 
-    const q = parseNaturalQuery(trimmed, now);
+    // Extract explicit #tag filters before natural-language parsing
+    const explicitTagFilters: string[] = [];
+    const cleanedTokens: string[] = [];
+    for (const rawTok of trimmed.split(/\s+/)) {
+      if (rawTok.startsWith('#') && rawTok.length > 1) {
+        const tag = rawTok.slice(1).trim().toLowerCase();
+        if (tag && !explicitTagFilters.includes(tag)) {
+          explicitTagFilters.push(tag);
+          continue;
+        }
+      }
+      cleanedTokens.push(rawTok);
+    }
+    const queryForNatural = cleanedTokens.join(' ').trim();
+
+    const q = queryForNatural
+      ? parseNaturalQuery(queryForNatural, now)
+      : {
+          favoritesOnly: false,
+          mediaType: null,
+          dateFrom: null,
+          dateTo: null,
+          years: [] as number[],
+          months: [] as number[],
+          days: [] as number[],
+          albums: [] as string[],
+          textTokens: [] as string[],
+        };
     const favAliases = new Set(['preferite', 'preferita', 'preferiti', 'preferito']);
     const filteredTokens: string[] = [];
     for (const tok of q.textTokens) {
@@ -1578,6 +1605,15 @@ export class ZkVaultClient {
         item.category !== 'archive'
       ) {
         return false;
+      }
+
+      const itemTags = (item.meta.tags ?? []).map((t) => t.toLowerCase());
+      if (explicitTagFilters.length > 0) {
+        for (const wantedTag of explicitTagFilters) {
+          if (!itemTags.some((t) => t === wantedTag || t.includes(wantedTag))) {
+            return false;
+          }
+        }
       }
 
       const tsMs = item.meta.takenAt ?? item.createdAt;
@@ -1620,8 +1656,10 @@ export class ZkVaultClient {
         const haystack = [
           item.meta.name.toLowerCase(),
           item.meta.mime.toLowerCase(),
+          item.meta.notes?.toLowerCase() ?? '',
           item.meta.exifSubset?.make?.toLowerCase() ?? '',
           item.meta.exifSubset?.model?.toLowerCase() ?? '',
+          ...itemTags,
           ...itemAlbums,
         ].join(' ');
         for (const tok of q.textTokens) {
@@ -1856,6 +1894,12 @@ export class ZkVaultClient {
       ...patch,
       v: 1,
     };
+    if (Array.isArray(mergedMeta.tags) && mergedMeta.tags.length === 0) {
+      delete mergedMeta.tags;
+    }
+    if (typeof mergedMeta.notes === 'string' && mergedMeta.notes.trim().length === 0) {
+      delete mergedMeta.notes;
+    }
     const encMetaBytes = await encryptMeta(subkeys.metaKey, current.blobId, mergedMeta);
     const encMetaB64 = toBase64Url(encMetaBytes);
 

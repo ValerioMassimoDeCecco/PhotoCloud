@@ -27,6 +27,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LocationOn
@@ -123,6 +125,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -147,6 +150,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -175,6 +180,9 @@ fun ZkV2VaultScreen(
     var showTrashView by remember { mutableStateOf(false) }
     var mapFocusItemId by remember { mutableStateOf<String?>(null) }
     var searchQuery by remember { mutableStateOf("") }
+    var quickFilter by remember { mutableStateOf(ZkQuickFilter.ALL) }
+    var activeTagFilter by remember { mutableStateOf<String?>(null) }
+    var activeMemoryId by remember { mutableStateOf<String?>(null) }
     var activeItems by remember { mutableStateOf<List<DecryptedZkItem>>(emptyList()) }
     var trashedItems by remember { mutableStateOf<List<DecryptedZkItem>>(emptyList()) }
     var albumsState by remember { mutableStateOf(ZkAlbumsState(ZkAlbumsDocument(), 0, null)) }
@@ -183,6 +191,7 @@ fun ZkV2VaultScreen(
     var statusError by remember { mutableStateOf<String?>(null) }
 
     var viewerItem by remember { mutableStateOf<DecryptedZkItem?>(null) }
+    var detailsEditItem by remember { mutableStateOf<DecryptedZkItem?>(null) }
     var editorItem by remember { mutableStateOf<DecryptedZkItem?>(null) }
     var editorInitialTab by remember { mutableStateOf(ZkEditorTab.FILTERS) }
     var itemsForShareDialog by remember { mutableStateOf<List<DecryptedZkItem>?>(null) }
@@ -191,6 +200,33 @@ fun ZkV2VaultScreen(
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
     var newAlbumName by remember { mutableStateOf("") }
     var selectedAlbumId by remember { mutableStateOf<String?>(null) }
+
+    val vaultTagSummaries = remember(activeItems) {
+        ZkVaultMemoriesAndTags.collectTagSummaries(activeItems)
+    }
+
+    fun toggleFavoriteOptimistic(item: DecryptedZkItem) {
+        val optimistic = item.copy(meta = item.meta.copy(isFavorite = !item.meta.isFavorite))
+        activeItems = activeItems.map { if (it.id == item.id) optimistic else it }
+        if (viewerItem?.id == item.id) {
+            viewerItem = optimistic
+        }
+        scope.launch {
+            try {
+                val updated = repository.toggleFavorite(item)
+                activeItems = activeItems.map { if (it.id == updated.id) updated else it }
+                if (viewerItem?.id == updated.id) {
+                    viewerItem = updated
+                }
+            } catch (t: Throwable) {
+                activeItems = activeItems.map { if (it.id == item.id) item else it }
+                if (viewerItem?.id == item.id) {
+                    viewerItem = item
+                }
+                Toast.makeText(context, t.message ?: "Errore aggiornamento preferito", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Multi-select & drag-select state (GalleryDragSelectionController)
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -374,22 +410,44 @@ fun ZkV2VaultScreen(
         )
     }
 
+    if (detailsEditItem != null) {
+        val editing = detailsEditItem!!
+        ZkItemDetailsDialog(
+            item = editing,
+            suggestedTags = vaultTagSummaries.map { it.tag },
+            onDismiss = { detailsEditItem = null },
+            onSave = { newName, newTakenAtMs, newTags, newNotes ->
+                val updated = repository.updateItemDetails(
+                    item = editing,
+                    newName = newName,
+                    newTakenAtMs = newTakenAtMs,
+                    newTags = newTags,
+                    newNotes = newNotes
+                )
+                activeItems = activeItems.map { if (it.id == updated.id) updated else it }
+                if (viewerItem?.id == updated.id) {
+                    viewerItem = updated
+                }
+                detailsEditItem = null
+                Toast.makeText(context, "Dettagli cifrati aggiornati.", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
     if (viewerItem != null) {
         ZkV2ItemViewerScreen(
             item = viewerItem!!,
             repository = repository,
             onUserActivity = { onAuthEvent(ZkV2UiEvent.TouchActivity) },
             onClose = { viewerItem = null },
-            onToggleFavorite = { item ->
-                scope.launch {
-                    try {
-                        val updated = repository.toggleFavorite(item)
-                        viewerItem = updated
-                        activeItems = activeItems.map { if (it.id == updated.id) updated else it }
-                    } catch (t: Throwable) {
-                        Toast.makeText(context, t.message ?: "Errore preferiti", Toast.LENGTH_SHORT).show()
-                    }
-                }
+            onToggleFavorite = { item -> toggleFavoriteOptimistic(item) },
+            onEditDetails = { item -> detailsEditItem = item },
+            onTagSelected = { tag ->
+                viewerItem = null
+                showTrashView = false
+                selectedTab = ZkVaultTab.GALLERY
+                activeMemoryId = null
+                activeTagFilter = tag
             },
             onCropPhoto = { item ->
                 editorInitialTab = ZkEditorTab.CROP
@@ -775,15 +833,34 @@ fun ZkV2VaultScreen(
             }
         } else when (selectedTab) {
             ZkVaultTab.GALLERY -> {
-                val filtered = remember(activeItems, searchQuery) {
-                    val q = searchQuery.trim().lowercase(Locale.ROOT)
-                    if (q.isEmpty()) activeItems
-                    else activeItems.filter {
-                        it.meta.name.lowercase(Locale.ROOT).contains(q) ||
-                            it.meta.mime.lowercase(Locale.ROOT).contains(q)
+                val memories = remember(activeItems) {
+                    ZkVaultMemoriesAndTags.computeMemories(activeItems)
+                }
+                val activeMemory = remember(memories, activeMemoryId) {
+                    memories.firstOrNull { it.id == activeMemoryId }
+                }
+                val favoritesCount = remember(activeItems) {
+                    activeItems.count { it.meta.isFavorite }
+                }
+                val filtered = remember(activeItems, searchQuery, quickFilter, activeTagFilter, activeMemory) {
+                    if (activeMemory != null) {
+                        activeMemory.items
+                    } else {
+                        ZkVaultMemoriesAndTags.filterItems(
+                            items = activeItems,
+                            query = searchQuery,
+                            quickFilter = quickFilter,
+                            activeTag = activeTagFilter
+                        )
                     }
                 }
                 val orderedFilteredIds = remember(filtered) { filtered.map { it.id } }
+                val showMemoriesStrip = activeMemory == null &&
+                    searchQuery.isBlank() &&
+                    quickFilter == ZkQuickFilter.ALL &&
+                    activeTagFilter == null &&
+                    memories.isNotEmpty()
+
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     contentPadding = PaddingValues(
@@ -863,8 +940,11 @@ fun ZkV2VaultScreen(
                     item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Cerca in RAM (nome, tipo)...") },
+                            onValueChange = {
+                                searchQuery = it
+                                if (activeMemoryId != null) activeMemoryId = null
+                            },
+                            placeholder = { Text("Cerca nome, #tag o note...") },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                             trailingIcon = {
                                 if (searchQuery.isNotEmpty()) {
@@ -877,6 +957,165 @@ fun ZkV2VaultScreen(
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                         )
+                    }
+
+                    // Segmented Quick Filter Bar
+                    item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 4.dp)
+                        ) {
+                            ZkQuickFilter.entries.forEach { filter ->
+                                val isActive = activeMemory == null && quickFilter == filter
+                                val label = if (filter == ZkQuickFilter.FAVORITES && favoritesCount > 0) {
+                                    "${filter.label} ($favoritesCount)"
+                                } else {
+                                    filter.label
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isActive) Color(0xFF2563EB) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.clickable {
+                                        activeMemoryId = null
+                                        quickFilter = filter
+                                    }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isActive) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Interactive Encrypted Tag Filter Strip
+                    if (vaultTagSummaries.isNotEmpty()) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(bottom = 4.dp)
+                            ) {
+                                if (activeTagFilter != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.clickable { activeTagFilter = null }
+                                    ) {
+                                        Text(
+                                            text = "× Tutti i tag",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                                vaultTagSummaries.take(18).forEach { summary ->
+                                    val isSelectedTag = activeMemory == null && activeTagFilter == summary.tag
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isSelectedTag) Color(0xFF0284C7) else MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.clickable {
+                                            activeMemoryId = null
+                                            activeTagFilter = if (isSelectedTag) null else summary.tag
+                                        }
+                                    ) {
+                                        Text(
+                                            text = "#${summary.tag} (${summary.count})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (isSelectedTag) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isSelectedTag) Color.White else Color(0xFF7DD3FC),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Active Memory Collection Header OR Memories Strip
+                    if (activeMemory != null) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { activeMemoryId = null },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Galleria",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Galleria", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeMemory.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = activeMemory.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    } else if (showMemoriesStrip) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp, bottom = 6.dp)
+                            ) {
+                                Text(
+                                    text = "RICORDI",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 6.dp)
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                ) {
+                                    memories.forEach { memory ->
+                                        ZkMemoryHighlightCard(
+                                            memory = memory,
+                                            repository = repository,
+                                            onClick = {
+                                                activeMemoryId = memory.id
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     if (statusError != null) {
@@ -913,12 +1152,19 @@ fun ZkV2VaultScreen(
                         }
                     } else if (filtered.isEmpty()) {
                         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            val emptyMessage = when {
+                                activeTagFilter != null -> "Nessun elemento con il tag #$activeTagFilter."
+                                quickFilter == ZkQuickFilter.FAVORITES -> "Nessun elemento nei Preferiti. Tocca il cuore su una foto per aggiungerla."
+                                searchQuery.isNotBlank() -> "Nessun risultato per \"$searchQuery\"."
+                                quickFilter != ZkQuickFilter.ALL -> "Nessun elemento nella categoria ${quickFilter.label}."
+                                else -> "Nessun elemento nel Vault cifrato. Tocca + per caricare foto o video."
+                            }
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(32.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "Nessun elemento nel Vault cifrato. Tocca + per caricare foto o video.",
+                                    text = emptyMessage,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -936,6 +1182,7 @@ fun ZkV2VaultScreen(
                                 onBoundsChanged = { bounds ->
                                     tileBounds[item.id] = bounds
                                 },
+                                onToggleFavorite = { toggleFavoriteOptimistic(item) },
                                 onClick = {
                                     if (selectedIds.isNotEmpty()) {
                                         selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
@@ -1569,6 +1816,7 @@ private fun ZkEncryptedThumbTile(
     isSelectionMode: Boolean = false,
     isSelected: Boolean = false,
     onBoundsChanged: ((GridCellBounds) -> Unit)? = null,
+    onToggleFavorite: (() -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -1682,15 +1930,323 @@ private fun ZkEncryptedThumbTile(
             }
         }
 
-        if (item.meta.isFavorite) {
+        if (onToggleFavorite != null && !isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (item.meta.isFavorite) Color(0xBF1E0A12) else Color(0x6B000000))
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (item.meta.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    contentDescription = if (item.meta.isFavorite) "Rimuovi dai Preferiti" else "Aggiungi ai Preferiti",
+                    tint = if (item.meta.isFavorite) Color(0xFFF43F5E) else Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        } else if (item.meta.isFavorite) {
             Icon(
                 imageVector = Icons.Default.Favorite,
                 contentDescription = "Preferito",
-                tint = Color.Red,
+                tint = Color(0xFFF43F5E),
                 modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp)
             )
         }
     }
+}
+
+@Composable
+private fun ZkMemoryHighlightCard(
+    memory: ZkVaultMemory,
+    repository: ZkVaultRepository,
+    onClick: () -> Unit
+) {
+    var coverBitmap by remember(memory.coverItem.blobId) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(memory.coverItem.blobId) {
+        val bytes = try {
+            repository.getDecryptedThumbnail(memory.coverItem.blobId, "320")
+        } catch (_: Throwable) {
+            null
+        }
+        if (bytes != null) {
+            val decoded = withContext(Dispatchers.Default) {
+                try {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    bytes.zeroize()
+                }
+            }
+            coverBitmap = decoded
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .width(172.dp)
+            .height(106.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0F172A))
+            .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        val bmp = coverBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = memory.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color(0x1A020617), Color(0xD9020617))
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(10.dp)
+        ) {
+            Text(
+                text = memory.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = memory.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFCBD5E1),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ZkItemDetailsDialog(
+    item: DecryptedZkItem,
+    suggestedTags: List<String>,
+    onDismiss: () -> Unit,
+    onSave: suspend (newName: String, newTakenAtMs: Long?, newTags: List<String>, newNotes: String?) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val dateFormatter = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT) }
+
+    var nameInput by remember(item.id) { mutableStateOf(item.meta.name) }
+    var dateInput by remember(item.id) {
+        mutableStateOf(item.meta.takenAt?.let { dateFormatter.format(Date(it)) } ?: "")
+    }
+    var tags by remember(item.id) { mutableStateOf(item.meta.tags) }
+    var tagDraft by remember(item.id) { mutableStateOf("") }
+    var notesInput by remember(item.id) { mutableStateOf(item.meta.notes ?: "") }
+    var errorText by remember(item.id) { mutableStateOf<String?>(null) }
+    var isSaving by remember(item.id) { mutableStateOf(false) }
+
+    fun addTagsFromDraft() {
+        val parsed = ZkVaultMemoriesAndTags.parseTagsInput(tagDraft)
+        if (parsed.isNotEmpty()) {
+            tags = ZkVaultMemoriesAndTags.normalizeTagsList(tags + parsed)
+        }
+        tagDraft = ""
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = { Text("Rinomina, Data e Tag") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = {
+                        nameInput = it
+                        errorText = null
+                    },
+                    label = { Text("Nome file cifrato") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = dateInput,
+                    onValueChange = {
+                        dateInput = it
+                        errorText = null
+                    },
+                    label = { Text("Data scatto (AAAA-MM-GG HH:MM)") },
+                    placeholder = { Text("es. 2024-08-15 18:30") },
+                    singleLine = true,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = tagDraft,
+                        onValueChange = { tagDraft = it },
+                        label = { Text("Aggiungi tag (es. vacanze)") },
+                        singleLine = true,
+                        enabled = !isSaving,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = { addTagsFromDraft() },
+                        enabled = !isSaving && tagDraft.isNotBlank()
+                    ) {
+                        Text("+")
+                    }
+                }
+                if (tags.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        tags.forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF0C4A6E),
+                                modifier = Modifier.clickable(enabled = !isSaving) {
+                                    tags = tags.filterNot { it == tag }
+                                }
+                            ) {
+                                Text(
+                                    text = "#$tag ×",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                val availableSuggestions = remember(suggestedTags, tags) {
+                    suggestedTags.filterNot { it in tags }.take(8)
+                }
+                if (availableSuggestions.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        availableSuggestions.forEach { suggestion ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.clickable(enabled = !isSaving) {
+                                    tags = ZkVaultMemoriesAndTags.normalizeTagsList(tags + suggestion)
+                                }
+                            ) {
+                                Text(
+                                    text = "+ #$suggestion",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = notesInput,
+                    onValueChange = {
+                        if (it.length <= ZkVaultMemoriesAndTags.MAX_NOTE_LENGTH) {
+                            notesInput = it
+                        }
+                    },
+                    label = { Text("Note cifrate (${notesInput.length}/${ZkVaultMemoriesAndTags.MAX_NOTE_LENGTH})") },
+                    minLines = 2,
+                    maxLines = 4,
+                    enabled = !isSaving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorText != null) {
+                    Text(
+                        text = errorText!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSaving,
+                onClick = {
+                    val mergedTags = if (tagDraft.isNotBlank()) {
+                        ZkVaultMemoriesAndTags.normalizeTagsList(tags + ZkVaultMemoriesAndTags.parseTagsInput(tagDraft))
+                    } else {
+                        tags
+                    }
+                    val validatedNameResult = ZkVaultMemoriesAndTags.validateRename(nameInput, item.meta.name)
+                    if (validatedNameResult.isFailure) {
+                        errorText = validatedNameResult.exceptionOrNull()?.message ?: "Nome file non valido."
+                        return@Button
+                    }
+                    val trimmedDate = dateInput.trim()
+                    val parsedTakenAt: Long? = if (trimmedDate.isEmpty()) {
+                        null
+                    } else {
+                        try {
+                            dateFormatter.isLenient = false
+                            dateFormatter.parse(trimmedDate)?.time
+                                ?: throw IllegalArgumentException("Formato data non valido (usa AAAA-MM-GG HH:MM).")
+                        } catch (_: Throwable) {
+                            errorText = "Data non valida. Usa il formato AAAA-MM-GG HH:MM (es. 2024-08-15 18:30)."
+                            return@Button
+                        }
+                    }
+                    isSaving = true
+                    errorText = null
+                    scope.launch {
+                        try {
+                            onSave(
+                                validatedNameResult.getOrThrow(),
+                                parsedTakenAt,
+                                mergedTags,
+                                notesInput
+                            )
+                        } catch (t: Throwable) {
+                            errorText = t.message ?: "Errore salvataggio dettagli cifrati."
+                            isSaving = false
+                        }
+                    }
+                }
+            ) {
+                Text(if (isSaving) "Salvataggio..." else "Salva")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
+                Text("Annulla")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1701,6 +2257,8 @@ private fun ZkV2ItemViewerScreen(
     onUserActivity: () -> Unit = {},
     onClose: () -> Unit,
     onToggleFavorite: (DecryptedZkItem) -> Unit,
+    onEditDetails: (DecryptedZkItem) -> Unit,
+    onTagSelected: (String) -> Unit,
     onCropPhoto: (DecryptedZkItem) -> Unit,
     onEditPhoto: (DecryptedZkItem) -> Unit,
     onOpenOnMap: (DecryptedZkItem) -> Unit,
@@ -1754,6 +2312,9 @@ private fun ZkV2ItemViewerScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { onEditDetails(item) }) {
+                        Icon(Icons.Default.Info, contentDescription = "Rinomina, data e tag")
+                    }
                     if (item.isImage) {
                         IconButton(onClick = { onCropPhoto(item) }) {
                             Icon(Icons.Default.Crop, contentDescription = "Ritaglia foto")
@@ -1770,7 +2331,8 @@ private fun ZkV2ItemViewerScreen(
                     IconButton(onClick = { onToggleFavorite(item) }) {
                         Icon(
                             imageVector = if (item.meta.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                            contentDescription = "Preferito"
+                            contentDescription = "Preferito",
+                            tint = if (item.meta.isFavorite) Color(0xFFF43F5E) else MaterialTheme.colorScheme.onSurface
                         )
                     }
                     IconButton(onClick = { onCreateShare(item) }) {
@@ -1815,6 +2377,46 @@ private fun ZkV2ItemViewerScreen(
                     color = Color.White,
                     modifier = Modifier.padding(24.dp)
                 )
+            }
+
+            val noteText = item.meta.notes
+            if (item.meta.tags.isNotEmpty() || !noteText.isNullOrBlank()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Color(0xCC060912))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    if (item.meta.tags.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            item.meta.tags.forEach { tag ->
+                                Text(
+                                    text = "#$tag",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF7DD3FC),
+                                    modifier = Modifier.clickable { onTagSelected(tag) }
+                                )
+                            }
+                        }
+                    }
+                    if (!noteText.isNullOrBlank()) {
+                        Text(
+                            text = noteText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFE2E8F0),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
